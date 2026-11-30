@@ -1,0 +1,38 @@
+{
+  "name": "dsh-multiagent",
+  "version": "0.7.0",
+  "description": "DSH 多工程 · 多智能体协同看板 + 作战会议室 + 阶段协商 + 人工确认提案 + 自动总结 + 受控自我升级。",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "scripts",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "engines": {
+      "dsh": ">=0.2.0-rc.1"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "manifestVersion": 1
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.4"
+  },
+  "scripts": {
+    "check": "node --check lib/index.js && node --check lib/store.js && node --check lib/ui-client.js",
+    "test": "node --test test/store.test.mjs"
+  },
+  "license": "MIT"
+}

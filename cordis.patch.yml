@@ -1,0 +1,6 @@
+# dsh-multiagent bundle patch
+# Mounts the host half. The UI is injected into the DSH web shell by the host
+# (webserver/index-inject), so no separate client bundle is required.
+- insert:
+    - id: multiagent-hub
+      name: 'dsh-multiagent'
