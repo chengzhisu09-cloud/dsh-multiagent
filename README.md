@@ -114,12 +114,12 @@ LLM 最常见的失败不是答错，是声称做了没做的事。这个项目�
 前提：已装 DSH，知道 profile 目录（通常 `~/.dsh/profiles/desktop`）。
 
 ```bash
-# 1. 装插件
+### 1. 装插件
 git clone <repo-url> && cd dsh-multiagent
 dsh plugin --profile desktop add "$PWD"
-# 也可以先打 tarball 再装
+> 也可以先打 tarball 再装
 
-# 2. 重启 DSH（host 代码必须重启才生效；客户端可热更新）
+### 2. 重启 DSH（host 代码必须重启才生效；客户端可热更新）
 ```
 
 然后配 agent：打开面板 → 会议室 → 顶栏「＋」新建工程 → 设环境变量（`QWEN_API_KEY` 等）。CLI 类确认命令可用：
