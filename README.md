@@ -338,11 +338,95 @@ npm test          # 单测（13 个）
 
 ---
 
-## 致谢
+## 借鉴与替代
 
-- **[DeepSeek Harness](https://github.com/deepseek-ai)** — 宿主与插件框架
-- **[Alma](https://alma.now)**（yetone） — 「Needs You」分区与 Tool Model 的思路来源
+这个项目的起点不是凭空设计的。最初要解决的问题是「一堆 agent 在同一台机器上怎么协作」，答案是从下面几个项目里学来的。**但学完之后在成本上做了系统性优化** —— 那一节在后面。
+
+### 借鉴了什么
+
+#### [GrokBot](https://github.com/reichenbach/grokbot-agent-bots) — 派活与审批门
+
+> 「Give Grok Bot a crew of coding-agent teammates that work on your own machines, **with you as the approval gate**.」
+
+| 它的设计 | 我们的对应实现 |
+|---|---|
+| 主 bot 派活，每个 agent bot 建分支、跑活、互相 review | 会议室的 `agt_lead` + 成员，串行/并行编排 |
+| **Nothing is pushed, merged or posted without your OK** | `riskAccepted: true` 是派发的硬门槛；`[[PROPOSAL]]` 进人工确认队列 |
+| **typed handoffs**（[参考架构](https://github.com/tiagovilasboas/grok-bot-architecture)） | `store.handoffs` + `/api/handoff`，交接要带类型与状态 |
+| **persisted approval requests** | `store.proposals`（状态 `pending/approved/rejected`），不批准不生效 |
+| 群聊本身也是 agent，`AGENT` / `ROOM` 两种类型，成员可返回 **`PASS`**（[架构分析](https://github.com/oceanz0312/grok-bot-analysis)） | 会议室成员表 + 每轮逐个编排；agent 可以选择简短回应或不接话 |
+
+**这一条是地基** —— 「人在环上、AI 干活但不擅自上线」是我们整个审批链的原型。
+
+#### [Orca](https://github.com/stablyai/orca) — Needs You 分区
+
+> 「Amber question mark — waiting on you (permission / needs input); sidebar **"Needs You" counts** use the same glyph」
+> 「Needs You cards tint amber; Done cards tint green」
+
+| 它的设计 | 我们的对应实现 |
+|---|---|
+| 会话分 **Working / Done / Needs You** | `store.roomAttention()` 三分区 |
+| `needs_input` 事件（agent 撞权限就发） | 五条判定：`failed` / `stopped` / `loop_broken` / `pending` / `audit.flags` 非空 |
+| 顶栏 Needs You 计数 | `#needs-you-badge` 角标，>0 才显示 |
+| 点进去看 pending question 摘要 | 点角标 → 自动筛选 + 滚到第一条待处理 |
+
+`roomAttention` 这条**直接照搬了它的状态语义** —— 不用你盯着 agent 跑，得你先看的自动浮上来。
+
+#### [Clawdbot](https://github.com/clawdbot/clawdbot) — 本地自托管
+
+> 「MIT 协议开源，你在自己的设备上跑：Mac、Linux、Windows、甚至 VPS」
+
+| 它的设计 | 我们的对应实现 |
+|---|---|
+| 本地优先，数据不出机 | 状态在 `~/.dsh/multiagent/state.json`，无云依赖 |
+| MIT 协议 | 本项目也是 MIT |
+| agent 有本机权限 | CLI 类 agent（agy / codex）能真读工程、真改文件 |
+
+#### 另外两个
+
+- **[Alma](https://alma.now)**（yetone） — **Tool Model 独立配置**（工具调用走便宜模型）的思路来源
 - **[CLI-Anything](https://github.com/HKUDS/CLI-Anything)**（HKUDS） — SKILL.md 规范与 7 阶段方法论
+
+---
+
+### 高效替代：钱花在哪，省在哪
+
+上面那些项目解决的是「能不能协作」，我们额外解决了「协作得起的吗」。
+
+**一句话**：**每轮每个 agent 都要重发一遍历史，所以 agent 数 × 轮数 × 上下文长度 = 你真正在付的钱。**
+
+围绕这条做的优化：
+
+| 优化 | 怎么做的 | 省多少 |
+|---|---|---|
+| **消除重复提问** | `userText` 原来在同一 prompt 里出现两次（写进 messages 后又拼进「最近讨论」和「用户刚说」），传 `currentUserMsgId` 过滤 | **100% 重复提问** |
+| **历史窗口收紧** | 过滤系统播报与自动阶段总结 + `contextLimit` 6→4 | 历史 token **-40~60%** |
+| **按能力裁协议头** | 无写权限的 agent 不喂 riskPreamble（260 字）、不喂 `[[PROPOSAL]]` 模板 | 无写工具 agent **-35%** |
+| **语义检索替代堆历史** | 零依赖 n-gram + TF-IDF + 余弦，只取 top-8 相关 | **不用 embedding API，省一次调用**；6ms、不调网络 |
+| **Tool Model 分流** | 工具/轻活走便宜模型，主推理才用贵模型 | 简单操作的成本降到主模型的几分之一 |
+| **假跑审计 0 token** | 宿主算工作区指纹、`existsSync` 查路径，不调模型 | **0 额外 token** |
+| **死循环检测 0 token** | 编排层 hash 判重 + provider 层 stdout 重复行 | **0 额外 token**，且比等满超时快 15 分钟 |
+| **超时分层** | agy 15 分钟 / codex 10 分钟，不再一刀切 5 分钟 | 不再「干一半被杀 + 重跑」双重烧钱 |
+| **串行队列去重快照** | 每跑一个 agent 前不再全量 `structuredClone` | `roomSnapshot` **5→1 次** |
+| **状态不存大 prompt** | 非桥接消息只存 `promptHash` + 字节数 | `state.json` **-70~75%**，每次落盘更快 |
+
+**一个实测对照**（同一件事，两种做法）：
+
+```
+浏览器工具逐步操作   35 次工具调用 / 17 分钟 / 4 笔模型请求 / ¥1.0009 / 4186 万 tokens
+封装成脚本一次跑      1 次工具调用 / 12.9 秒 / 1 笔模型请求 / 约 1/4 成本
+```
+
+**省的不是「工具调用次数」，是「模型请求轮数」** —— 每次工具调用都是一次独立模型请求，都会重发整个上下文。把「需要模型在环上一步步点」的活封装成脚本，让脚本自己跑完，token 就降下来了。
+
+**另外两条看不见的省钱**：
+
+- **假跑被抓 → 不用返工**。声称改完实际没改是最贵的失败 —— 你以为完事了，其实要重来一遍。
+- **死循环被拦 → 不用等满超时**。原来是 15 分钟白烧，现在第 3 次重复就断。
+
+---
+
+## 致谢
 
 ---
 
