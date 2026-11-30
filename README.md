@@ -58,7 +58,10 @@
 |---|---|---|---|
 | `antigravity` | `agy`（[Antigravity CLI](https://antigravity.google)） | `gemini-4-neon-*` / `gemini-4-carbon-*` / `gemini-4-hydrogen-*` / `gemini-4-argon-*` / `gemini-pro-orchestrator-*` / `claude-opus-5-5-*` / `claude-sonnet-5-5-*` | ✅ 有 |
 | `codex` | `codex exec`（[OpenAI Codex CLI](https://github.com/openai/codex)） | 由 `~/.codex/config.toml` 决定（可接任意 OpenAI 兼容端点） | ✅ 有 |
-| `gemini_web` | 自建 `gemini-web.mjs`（Edge CDP 驱动网页版） | Gemini 网页版当前档位 | ❌ 无 |
+| `gemini_web` | 自建 `gemini-web.mjs`（**Edge CDP 驱动网页版**） | Gemini 网页版当前档位（含 Pro 账号） | ❌ 无 |
+
+> `gemini_web` 是为了解决下面第四节那个「桌面客户端封死调试口」的问题才做的 ——
+> 详见 [四、桌面 / 网页客户端](#四桌面--网页客户端kind-app--web人工桥接)。
 
 **`agy` 的档位可以直接在面板顶栏的下拉里切换**，21+ 档。模型 id 从 `agy models` 读，新增的档位不用改代码 —— 下拉旁有自定义输入框。
 
@@ -75,14 +78,55 @@
 
 **注意**：API 类 agent **没有任何文件工具**。这不是缺陷，是事实 —— 所以它们的提示词里会明确写「你看不到任何文件，拿不准就标注为推断」，而不是让它们编。
 
-### 四、桌面 / 网页客户端（`kind: 'app'` / `'web'`，人工桥接）
+### 四、桌面 / 网页客户端（`kind: 'app'` / `'web'`）
 
-| provider | 说明 |
-|---|---|
-| `gemini` | Gemini 桌面客户端（Electron）。**只能人工**：它在 `app.asar` 里硬编码了 18 项调试参数黑名单，CDP / Playwright 全封 |
-| `muse` | Meta Muse 网页版。同属人工桥接 |
+这类 provider 的**默认**状态是 `bridge` —— 不自动执行，需要人看一眼再把答案贴回来。
+**但其中有两个已经被我们打通了自动化，现在只有 `muse` 还真的需要人工。**
 
-这类 agent 的状态是 `bridge`，不会自动执行 —— 需要人去看一眼再把答案贴回来。
+| provider | 能不能自动化 | 说明 |
+|---|---|---|
+| `gemini` | ❌ 走不通 | 桌面客户端（Electron）。它在 `app.asar` 里**硬编码了 18 项调试参数黑名单**（`remote-debugging-port` / `inspect` / `proxy-server` / `disable-web-security` / `load-extension` …），命中就 `refusing to start`。CDP、Playwright、CLI-Anything 三条路全被封死 |
+| `gemini_web` | ✅ **已打通** | **不上桌面客户端，改走 Edge CDP 驱动网页版**。用独立 profile 原生登录一次，之后 `gemini-web.mjs` 一次调用约 13 秒拿回答案。见下方 |
+| `muse` | ⚠ 人工 | Meta Muse 网页版，暂未做自动化 |
+
+**所以我们不是"接受人工搬运"，是换了一条路绕过去。**
+
+#### Gemini 的三条死路与我们走的第四条
+
+```
+① 桌面客户端            app.asar 里 18 项调试参数黑名单，CDP/Playwright 全封   ❌
+② gemini CLI v0.70     个人 OAuth 已停服：This client is no longer supported  ❌
+③ AI Studio API key    需要海外银行卡                                    ❌
+④ Edge CDP 驱动网页版   独立 profile 原生登录一次，之后全自动                 ✅
+```
+
+**为什么第 4 条能过**：Edge 127+ 有 App-Bound Encryption，把 cookie 密钥绑到 profile 路径 ——
+所以**复制别人的 profile 解不开**（我们试过，480KB cookies 复制过去照样未登录）。
+必须在**专用目录里原生登录一次**（`--user-data-dir=D:\<你的目录>`），那个 profile 从此长期有效。
+
+```bash
+# 一次
+"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" \
+  --user-data-dir=D:\edge-gemini-profile \
+  --remote-debugging-port=9333 \
+  https://gemini.google.com/app
+# ↑ 在这个窗口手动登录一次，之后：
+
+# 每次
+node gemini-web.mjs --check          # 0.2s 查登录态（退出码 2 = 未登录）
+node gemini-web.mjs "你的问题"        # 约 13s 拿回答案
+echo 长文本 | node gemini-web.mjs --stdin --json
+```
+
+**为什么做成脚本而不是让 agent 用浏览器工具一步步点**：
+
+```
+浏览器工具逐步操作   35 次工具调用 / 17 分钟 / 4 笔模型请求 / ¥1.0009
+脚本一次跑完          1 次工具调用 / 12.9 秒 / 1 笔模型请求 / 约 1/4 成本
+```
+
+CDP 交互全在脚本内部用 WebSocket 完成，**不经过模型**，所以上下文只重发一次。
+**这就是「高效替代人工搬运」的具体做法** —— 不是省了那一下粘贴，是把整条链路搬出了模型上下文。
 
 ---
 
