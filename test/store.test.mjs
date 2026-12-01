@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createStore, buildPrompt, riskPreamble } from '../lib/store.js';
+import { createStore, buildPrompt, riskPreamble, isRoomHost, getRoomHostId } from '../lib/store.js';
 import { buildRoomPrompt, buildLeadPrompt, extractMentions } from '../lib/providers.js';
 import { askDshLead } from '../lib/dsh-lead.js';
 
@@ -225,5 +225,47 @@ test('atomic replyRoomMessage, multi-NEXT mentions, and dsh-lead missing module 
       if (prevMod === undefined) delete process.env.DSH_CLIENT_MODULE;
       else process.env.DSH_CLIENT_MODULE = prevMod;
     }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('room host default, idempotent migration, cyclic rotation, and guard', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-multiagent-'));
+  try {
+    const store = createStore(dir);
+    let snap = await store.roomSnapshot();
+    assert.equal(snap.room.hostAgentId, 'agt_lead');
+    assert.equal(getRoomHostId(snap.room), 'agt_lead');
+    assert.equal(isRoomHost(snap.room, 'agt_lead'), true);
+    assert.equal(isRoomHost(snap.room, 'agt_codex'), false);
+
+    // 4-member cyclic rotation: [A, B, C, D] -> switch to C -> [C, D, A, B]
+    await store.setRoomMembers({ agentIds: ['agt_lead', 'agt_antigravity', 'agt_codex', 'agt_gemini'] });
+    const rotated = await store.setRoomHost({ agentId: 'agt_codex' });
+    assert.equal(rotated.hostAgentId, 'agt_codex');
+    assert.deepEqual(rotated.memberAgentIds, ['agt_codex', 'agt_gemini', 'agt_lead', 'agt_antigravity']);
+    assert.equal(isRoomHost(rotated, 'agt_codex'), true);
+    assert.equal(isRoomHost(rotated, 'agt_lead'), false);
+
+    // Non-member host rejected
+    await assert.rejects(() => store.setRoomHost({ agentId: 'agt_nonexistent' }), /memberAgentIds/);
+
+    // Summary attributes system message to current host
+    const sum = await store.summarizeRoom({});
+    snap = await store.roomSnapshot();
+    const sumMsg = snap.room.messages.find((m) => m.summaryId === sum.id);
+    assert.equal(sumMsg?.agentId, 'agt_codex');
+
+    // Idempotent migration when hostAgentId missing from existing room
+    const legacyDir = await mkdtemp(join(tmpdir(), 'dsh-multiagent-legacy-'));
+    try {
+      await writeFile(join(legacyDir, 'state.json'), JSON.stringify({
+        version: 1, projects: [], agents: [], tasks: [], runs: [],
+        rooms: [{ id: 'room_main', name: 'old', memberAgentIds: ['agt_lead', 'agt_codex'], messages: [] }],
+      }), 'utf8');
+      const legacyStore = createStore(legacyDir);
+      const legacySnap = await legacyStore.roomSnapshot();
+      assert.equal(legacySnap.room.hostAgentId, 'agt_lead');
+      assert.equal(isRoomHost(legacySnap.room, 'agt_lead'), true);
+    } finally { await rm(legacyDir, { recursive: true, force: true }); }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
