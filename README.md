@@ -130,7 +130,7 @@ $$\text{sim}(q, d) = \frac{\vec{q} \cdot \vec{d}}{\|\vec{q}\| \, \|\vec{d}\|} \g
 | DSH 本体 | `dsh` | `dsh` | 当前 DSH 主会话，能读真实文件、做验收；唯一免配置、免 API key 的通道 | 有 |
 | CLI Agent | `cli` | `antigravity` | 调用 `agy` 命令，支持 `gemini-4-neon-*` / `carbon-*` / `hydrogen-*` / `argon-*` / `gemini-pro-orchestrator-*` / `claude-opus-5-5-*` / `claude-sonnet-5-5-*`，面板顶栏下拉切换 21+ 档位 | 有 |
 | CLI Agent | `cli` | `codex` | 调用 `codex exec`，模型由 `~/.codex/config.toml` 决定，可接任意 OpenAI 兼容端点 | 有 |
-| CLI Agent | `cli` | `gemini_web` | 自建 `gemini-web.mjs`，借 Edge CDP 驱动 Gemini 网页版（含 Pro 账号） | 无 |
+| CLI Agent | `cli` | `gemini_web` | 自建 `gemini-web.mjs`，借 Edge CDP 驱动 Gemini 网页版（含 Pro 账号）**——额度与 agy 分开计算，见下文** | 无 |
 | HTTP API | `api` | `qwen` / `glm` / `kimi` / `gemini_api` | OpenAI 兼容 HTTP 接口，见下表 | 无 |
 | 桌面 / 网页客户端 | `app` / `web` | `gemini` / `muse` | 默认状态为 `bridge`，见下方说明 | 无 |
 
@@ -151,6 +151,25 @@ $$\text{sim}(q, d) = \frac{\vec{q} \cdot \vec{d}}{\|\vec{q}\| \, \|\vec{d}\|} \g
 | :--- | :--- |
 | `gemini` | Gemini 桌面客户端（Electron）在 `app.asar` 里硬编码了 18 项调试参数黑名单，桌面端自动化走不通；实际使用已由 `gemini_web`（Edge CDP 驱动网页版）替代 |
 | `muse` | Meta Muse 网页版，已优化接入面板 |
+
+### 为什么要有 Gemini 这个成员：两套额度是分开算的
+
+这是本项目加 `gemini_web` 通道的直接原因。
+
+| 通道 | 用的是谁的额度 | 到期/耗尽后 |
+| :--- | :--- | :--- |
+| `antigravity`（agy） | Google 账号下的 **Antigravity 第三方模型额度** | agy 会返回 `RESOURCE_EXHAUSTED (429)`，要等它重置（实测见过 "Resets in 84h"） |
+| `gemini_web`（Edge CDP） | 同一 Google 账号下的 **Gemini 网页版（Pro）额度** | 网页里提示配额用完，换个模型档位或等次日 |
+
+**两套额度互不占用。** agy 的第三方额度耗尽时，网页版往往还有量；反过来也一样。
+
+所以 `gemini_web` 不是备用通道，而是**独立的第三个用量池**。把它加进会议室，意义是：
+
+1. **agy 面额度不够时，同一账号还有一条路能问**
+2. **两条通道的单价与限速不同**，重活可以往便宜/宽的那条派
+3. 它**没有文件工具**，所以只适合做阅读、整理、对比、另起视角，不适合改代码
+
+一句话：**为了不浪费手上那两个互不相干的额度，才把 Gemini 当成会议室里的一个正式成员，而不是把它当 agy 的备份。**
 
 ---
 
