@@ -30,3 +30,10 @@ CODE-REVIEW-*.md
 *-影响声明-*.md
 *-红线-*.md
 *-交接-*.md
+.vscode-mcp.json
+.vscode-mcp.log
+.vscode-mcp-grep/
+.vscode-mcp-eng-log.jsonl
+.vscode-mcp-eng-log.done.jsonl
+.done
+.vscode-mcp-stats.jsonl

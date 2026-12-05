@@ -1,0 +1,248 @@
+{
+ "at": "2026-12-02T15:28:21.095Z",
+ "version": "0.4.0",
+ "pass": 48,
+ "total": 48,
+ "results": [
+  {
+   "name": "ping",
+   "pass": true,
+   "detail": "200 version=0.4.0 {\"ok\":true,\"version\":\"0.4.0\",\"workspace\":\"d:\\\\work-0\\\\dsh-multiagent\",\"port\":64074}"
+  },
+  {
+   "name": "list_files",
+   "pass": true,
+   "detail": "files=65 例=.backups/20261127-pre-agy/dsh-lead.js,.backups/20261127-pre-agy/index.js,.backups/20261127-pre-agy/providers.js"
+  },
+  {
+   "name": "read_file 默认回纯文本（text/plain）",
+   "pass": true,
+   "detail": "ctype=text/plain; charset=utf-8 rawLen=845 head=\"{\\n  \\\"name\\\": \\\"dsh-multiagent\\\",\\n  \\\"version\""
+  },
+  {
+   "name": "read_file format:json 结构",
+   "pass": true,
+   "detail": "keys=ok|path|text|start|end|totalLines len=845"
+  },
+  {
+   "name": "read_file json 不含 content",
+   "pass": true,
+   "detail": "keys=ok|path|text|start|end|totalLines"
+  },
+  {
+   "name": "read_file legacy:true 仍带 content 且强制 JSON",
+   "pass": true,
+   "detail": "content===text:true"
+  },
+  {
+   "name": "read_file maxBytes 默认 65536 截断（实测数字）",
+   "pass": true,
+   "detail": "fileBytes=65641 bytes=65535 实测=65535 textLen=65535"
+  },
+  {
+   "name": "read_file 截断不切碎 UTF-8",
+   "pass": true,
+   "detail": "含替换符=false"
+  },
+  {
+   "name": "read_file 显式 maxBytes=1000",
+   "pass": true,
+   "detail": "bytes=1000"
+  },
+  {
+   "name": "grep 默认回纯文本且 ≤20 行",
+   "pass": true,
+   "detail": "20 行 例=\"lib/ui-client.js:2:  if (window.__DSH_MULTIAGENT__) return;\""
+  },
+  {
+   "name": "grep 默认结构（三元数组 + maxHits 20）",
+   "pass": true,
+   "detail": "count=20 maxHits=20 truncated=true first=[\".backups/20261201-pre-session/ui-client.js\",2,\"  if (window.__DSH_MULTIAGENT__) return;\"]"
+  },
+  {
+   "name": "grep maxHits 生效",
+   "pass": true,
+   "detail": "maxHits=2 count=2"
+  },
+  {
+   "name": "grep legacy:true 回对象数组（默认 200）",
+   "pass": true,
+   "detail": "count=200"
+  },
+  {
+   "name": "grep format:text（rg 风格）",
+   "pass": true,
+   "detail": "3 行 \".backups/20261201-pre-session/ui-client.js:2:  if (window.__DSH_MULTIAGENT__) return;\""
+  },
+  {
+   "name": "diagnostics",
+   "pass": true,
+   "detail": "count=0"
+  },
+  {
+   "name": "apply_patch",
+   "pass": true,
+   "detail": "body={\"ok\":true,\"path\":\"scratch-mcp-1796225298547.txt\",\"changed\":{\"start\":0,\"end\":5,\" file=\"HELLO-NEW-OLD-WORLD\\n\""
+  },
+  {
+   "name": "path traversal rejected",
+   "pass": true,
+   "detail": "400 {\"ok\":false,\"error\":\"outside_workspace\"}"
+  },
+  {
+   "name": "bad token -> 401",
+   "pass": true,
+   "detail": "status=401"
+  },
+  {
+   "name": "audit log",
+   "pass": true,
+   "detail": "783 行"
+  },
+  {
+   "name": "审计 apply_patch 带 loc 指向位置",
+   "pass": true,
+   "detail": "{\"t\":\"2026-12-02T15:28:18.589Z\",\"tool\":\"apply_patch\",\"args\":\"{\\\"path\\\":\\\"scratch-mcp-1796225298547.txt\\\",\\\"start\\\":0,\\\"end\\\":5,\\\"text\\\":\\\"HELLO-NEW\\\",\\\"root\\\":\\\"D:\\\\\\\\work-0\\\\\\\\dsh-multiagent\\\"}\",\"ok\":true,\"ms\":29,\"loc\":{\"target\":\"scratch-mcp-1796225298547.txt\",\"rangeStart\":0,\"rangeEnd\":5,\"insertedLen\":9}}"
+  },
+  {
+   "name": "审计 diagnostics 带 loc{target,count}",
+   "pass": true,
+   "detail": "{\"target\":\"extension.js\",\"count\":0}"
+  },
+  {
+   "name": "审计 read_file 不记 loc",
+   "pass": true,
+   "detail": "keys=t|tool|args|ok|ms"
+  },
+  {
+   "name": "set_selection 设置选区（1-based，含端点）",
+   "pass": true,
+   "detail": "body={\"ok\":true,\"path\":\"scratch-sel-1796225298636.txt\",\"range\":{\"startLine\":2,\"endLine\":3}}"
+  },
+  {
+   "name": "read_file fromSelection 读选区（1-based 行号 + languageId）",
+   "pass": true,
+   "detail": "body={\"ok\":true,\"path\":\"scratch-sel-1796225298636.txt\",\"text\":\"BBB\\nCCC\",\"languageId\":\"plaintext\",\"range\":{\"startLine\":2,\"endLine\":3,\"startChar\":0,\"endChar\":3}} text出口=\"BBB\\nCCC\""
+  },
+  {
+   "name": "apply_patch fromSelection 替换选区并落盘",
+   "pass": true,
+   "detail": "changed={\"target\":\"scratch-sel-1796225298636.txt\",\"rangeStart\":2,\"rangeEnd\":3,\"insertedLen\":9} 文件=\"AAA\\nNEW1\\nNEW2\\nDDD\\n\""
+  },
+  {
+   "name": "fromSelection 无选区 → 400 no_selection",
+   "pass": true,
+   "detail": "read=400/no_selection patch=400/no_selection"
+  },
+  {
+   "name": "grep toFile 完整命中落盘、响应显著变小",
+   "pass": true,
+   "detail": "file=.vscode-mcp-grep/20261202-232819.json count=500 响应 407B vs legacy 24750B 落盘=500 top=5"
+  },
+  {
+   "name": "grep toFile 的 top 生效（默认 5，可指定）",
+   "pass": true,
+   "detail": "top:2 -> 2 条 首条=[\"lib/ui-client.js\",5,\"  const start = () => {\"]"
+  },
+  {
+   "name": "dryRun:true 不落盘",
+   "pass": true,
+   "detail": "status=200 dryRun=true keys=ok|dryRun|wouldChange 文件未变=true"
+  },
+  {
+   "name": "dryRun 返回 old/new/range/delta",
+   "pass": true,
+   "detail": "keys=delta,new,old,path,range old=\"row\" new=\"ROW\" range={\"startLine\":1,\"endLine\":1} delta=0/3"
+  },
+  {
+   "name": "fromGrep 命中回读（±context，默认 text 出口）",
+   "pass": true,
+   "detail": "file=.vscode-mcp-grep/20261202-232819.json line=7 range={\"startLine\":5,\"endLine\":9} textMatch=true text出口=true"
+  },
+  {
+   "name": "fromGrep 越界/不存在 → 400 bad_grep_file",
+   "pass": true,
+   "detail": "非grep目录=400/bad_grep_file idx0=400/bad_grep_file 缺失=400/bad_grep_file idx99=400/bad_grep_file"
+  },
+  {
+   "name": "log:true 写 .vscode-mcp-eng-log.jsonl（patch/diag + refs + project）",
+   "pass": true,
+   "detail": "新增=3 行 patch={\"ts\":\"2026-12-02T15:28:19.804Z\",\"project\":\"dsh-multiagent\",\"type\":\"patch\",\"summary\":\"bridge patch scratch-020-1796225299530.txt:1-1 (0 chars)\",\"refs\":\"scratch-020-1796225299530.txt:1-1\"} diag={\"ts\":\"2026-12-02T15:28:19.825Z\",\"project\":\"dsh-multiagent\",\"type\":\"diag\",\"summary\":\"bridge diag scratch-020-1796225299530.txt (0 issues)\",\"refs\":\"scratch-020-1796225299530.txt:1-13\"}"
+  },
+  {
+   "name": "flush-eng-log.mjs 存在且可解析",
+   "pass": true,
+   "detail": "D:\\work-0\\vscode-mcp\\flush-eng-log.mjs exists=true node--check=0"
+  },
+  {
+   "name": "roots 返回多根（无效根在列 exists:false/port:0，有效根带 port）",
+   "pass": true,
+   "detail": "roots=[{\"name\":\"ghostapp\",\"path\":\"d:\\\\work-0\\\\_mcp_ghost_root\",\"port\":0,\"exists\":false},{\"name\":\"dsh-multiagent\",\"path\":\"d:\\\\work-0\\\\dsh-multiagent\",\"port\":64074,\"exists\":true},{\"name\":\"vscode-mcp\",\"path\":\"d:\\\\work-0\\\\vscode-mcp\",\"port\":64074,\"exists\":true}]"
+  },
+  {
+   "name": "跳过不存在的根（服务仍在跑；只为存在的根写状态文件）",
+   "pass": true,
+   "detail": "有效根=[{\"path\":\"d:\\\\work-0\\\\dsh-multiagent\",\"hasCfg\":true},{\"path\":\"d:\\\\work-0\\\\vscode-mcp\",\"hasCfg\":true}] 无效根无状态文件=true"
+  },
+  {
+   "name": "root 参数命中（按根名/按路径；未知根、已失效的根 → 400 bad_root）",
+   "pass": true,
+   "detail": "按名=200 按路径=200 未知根=400/bad_root 失效根(ghostapp)=400/bad_root"
+  },
+  {
+   "name": "read_file fromGrep lines 批量回读（一次 2 条，各自 ± context）",
+   "pass": true,
+   "detail": "dump=.vscode-mcp-grep/20261202-232820.json hits=[[1,1,2],[5,4,6]]"
+  },
+  {
+   "name": "stats 账本累计（calls/bytesIn/bytesOut/estTokens/byTool/since）",
+   "pass": true,
+   "detail": "calls=53 in=6120 out=138696 tok=34569 byTool=apply_patch|diagnostics|grep|list_files|ping|read_file|roots|set_selection"
+  },
+  {
+   "name": "stats budget 超阈值 → warn:budget_exceeded + over（未超则不带）",
+   "pass": true,
+   "detail": "estTokens=34569 over=34568 未超={}"
+  },
+  {
+   "name": "open_diff 返回 ok（不落盘、文件不变）",
+   "pass": true,
+   "detail": "status=200 body={\"ok\":true,\"opened\":true,\"path\":\"zz-mcp-030-probe.txt\",\"range\":{\"startLine\":1,\"endLine\":1}} 文件未变=true"
+  },
+  {
+   "name": "stats reset:true 清零（calls/bytes/estTokens/byTool 归零）",
+   "pass": true,
+   "detail": "reset={\"calls\":0,\"bytesIn\":0,\"estTokens\":0,\"byTool\":{}} 之后calls=0"
+  },
+  {
+   "name": "apply_patch edits 一次改 3 处且原子（一个 WorkspaceEdit；越界 → 400 bad_edits 且整批不改）",
+   "pass": true,
+   "detail": "3处=200/3 delta=6 内容对=true 越界=400/bad_edits conflicts=[{\"index\":1,\"reason\":\"out_of_bounds\",\"start\":0,\"end\":999999,\"fileLength\":57}] 整批未改=true"
+  },
+  {
+   "name": "apply_patch edits 区间重叠 → 400 bad_edits（conflicts 两项 overlap，文件不改）",
+   "pass": true,
+   "detail": "status=400 error=bad_edits conflicts=[{\"index\":0,\"reason\":\"overlap\",\"with\":1,\"start\":0,\"end\":5,\"otherStart\":3,\"otherEnd\":8},{\"index\":1,\"reason\":\"overlap\",\"with\":0,\"start\":3,\"end\":8,\"otherStart\":0,\"otherEnd\":5}]"
+  },
+  {
+   "name": "apply_patch edits dryRun 回 wouldChange 数组（index/start/end/old/new/delta，文件不改）",
+   "pass": true,
+   "detail": "status=200 wouldChange=[{\"index\":0,\"start\":0,\"end\":11,\"old\":\"alpha = 100\",\"new\":\"alpha = ONE\",\"delta\":0},{\"index\":1,\"start\":33,\"end\":42,\"old\":\"delta = 4\",\"new\":\"delta = FOUR\",\"delta\":3}]"
+  },
+  {
+   "name": "grep filesOnly 只回文件摘要（{ok,count,files:[{path,count}],hitCount}，不含行内容）",
+   "pass": true,
+   "detail": "status=200 body={\"ok\":true,\"count\":1,\"hitCount\":40,\"files\":[{\"path\":\"zz-mcp-040-hits.txt\",\"count\":40}]} 无行内容=true"
+  },
+  {
+   "name": "grep perFile 单文件只留 N 条（每文件各 2 条，其他文件照常扫）",
+   "pass": true,
+   "detail": "filesOnly={\"ok\":true,\"count\":2,\"hitCount\":4,\"files\":[{\"path\":\"zz-mcp-040-pf-a.txt\",\"count\":2},{\"path\":\"zz-mcp-040-pf-b.txt\",\"count\":2}],\"perFile\":2,\"trimmed\":true} json.count=4 matches=[[\"zz-mcp-040-pf-b.txt\",1,\"ZZPF040 1\"],[\"zz-mcp-040-pf-b.txt\",2,\"ZZPF040 2\"],[\"zz-mcp-040-pf-a.txt\",1,\"ZZPF040 1\"],[\"zz-mcp-040-pf-a.txt\",2,\"ZZPF040 2\"]]"
+  },
+  {
+   "name": "stats 落盘一天一行（同日覆盖不重复；report:day 合并内存+文件；reset 先写盘再归零）",
+   "pass": true,
+   "detail": "day1=69 day2=71 行数=1 row2.calls=71 resetCalls=0 day3=71 行数3=1 session={\"calls\":0,\"bytesIn\":0,\"bytesOut\":0,\"estTokens\":0}"
+  }
+ ]
+}
