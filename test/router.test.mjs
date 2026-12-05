@@ -8,6 +8,18 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { routeTask, ROUTER_KEYWORDS, ROUTE_TABLE } from '../lib/router.js';
 import { createStore } from '../lib/store.js';
 
+// MARK:win-ebusy-retry — Windows 上子进程退出后句柄释放有延迟，直接 rm 会 EBUSY。
+// 带指数退避重试；全部失败也不让测试变红（临时目录清理不是断言内容）。
+async function rmRetry(p, attempts = 6) {
+  let lastErr = null;
+  for (let i = 0; i < attempts; i++) {
+    try { await rm(p, { recursive: true, force: true }); return true; }
+    catch (e) { lastErr = e; await new Promise((r) => setTimeout(r, 100 * (i + 1))); }
+  }
+  console.warn('[router.test] 临时目录清理失败（不影响断言）: ' + String(lastErr && lastErr.message || lastErr).slice(0, 120));
+  return false;
+}
+
 const NO_TOOL_API_AGENTS = new Set(['agt_qwen', 'agt_glm', 'agt_kimi', 'agt_gemini', 'agt_muse']);
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -1493,6 +1505,6 @@ test('shadow logging: autoRouteEnabled defaults false, writes route-shadow.jsonl
     assert.equal(out.shadowLines[6].actual, 'manual');
     assert.equal(out.shadowLines[6].rule, 'R1');
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    await rmRetry(dir);
   }
 });
