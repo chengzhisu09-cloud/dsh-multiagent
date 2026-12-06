@@ -1264,6 +1264,7 @@ test('routeTask: pure, deterministic, explicit keywords, and full R1..R9 + R0 co
     assert.equal(r1.suggested[0], c.primary, c.name + ' 首选不符: ' + JSON.stringify(r1));
     assert.equal(typeof r1.reason, 'string');
     assert.ok(r1.reason.length > 0);
+    assert.equal(r1.needsClarify, c.rule === 'R0', c.name + ' needsClarify 标志不符');
     assert.ok(r1.dims && typeof r1.dims.redline === 'boolean');
   }
 
@@ -1326,6 +1327,30 @@ test('routeTask: read-only vs write conflict downgrades to io_mode=read and rout
   const doubleNeg = routeTask('【全盘修复 · 一次做完，不要分批、不要只出方案】');
   assert.equal(doubleNeg.dims.io_mode, 'write');
   assert.equal(doubleNeg.rule, 'R8');
+  assert.equal(doubleNeg.needsClarify, false);
+});
+
+test('routeTask: R0 safe downgrade returns only agt_lead (never fsWrite) and marks needsClarify=true', () => {
+  assert.deepEqual(ROUTE_TABLE.R0.suggested, ['agt_lead']);
+  const ctx = { autoMemberIds: ['agt_lead', 'agt_codex'] };
+
+  for (const sample of ['帮我看看', '??? OK,?????????', '', '   ']) {
+    const res = routeTask(sample, ctx);
+    assert.equal(res.rule, 'R0');
+    assert.deepEqual(res.suggested, ['agt_lead'], 'R0 不得拉起 agt_codex 等 fsWrite 成员');
+    assert.equal(res.needsClarify, true);
+    assert.ok(typeof res.reason === 'string' && res.reason.length > 0);
+  }
+
+  // 读写信号冲突也标 needsClarify=true 且只给 agt_lead
+  const conflict = routeTask('只读分析，顺便修改 lib/store.js', ctx);
+  assert.deepEqual(conflict.suggested, ['agt_lead']);
+  assert.equal(conflict.needsClarify, true);
+
+  // 正常命中规则 needsClarify=false
+  const normal = routeTask('【结构性代码审查 · 只读，不要改文件】', ctx);
+  assert.equal(normal.rule, 'R6');
+  assert.equal(normal.needsClarify, false);
 });
 
 test('routeTask: 84-round frozen historical replay meets fallback<=15% and 0 fsRead violations', () => {
@@ -1441,6 +1466,8 @@ test('shadow logging: autoRouteEnabled defaults false, writes route-shadow.jsonl
       "const task3 = await post('/api/task', { projectId, title: '探针测试。只回四个大写字母：PONG。' });",
       "await post('/api/task/dispatch', { taskId: task3.json.task.id, agentId: 'agt_qwen' });",
       "await wait(60);",
+      "await post('/api/room/send', { text: '帮我看看', projectId, agentIds: ['agt_qwen'], serial: false });",
+      "await wait(40);",
       "const shadowRaw = await readFile(join(process.env.DSH_MULTIAGENT_HOME, 'route-shadow.jsonl'), 'utf8');",
       "const eventsRaw = await readFile(join(process.env.DSH_MULTIAGENT_HOME, 'events.jsonl'), 'utf8');",
       "console.log(JSON.stringify({",
@@ -1484,26 +1511,38 @@ test('shadow logging: autoRouteEnabled defaults false, writes route-shadow.jsonl
     assert.equal(out.dispatchOnAgent, 'agt_qwen');
     assert.equal(out.eventsHasShadow, false, 'events.jsonl 不得混入 shadow 日志');
 
-    assert.equal(out.shadowLines.length, 7);
+    assert.equal(out.shadowLines.length, 8);
     // [0] 默认圆桌（不传 agentIds → actual 记录 autoMemberIds 数组）
     assert.equal(out.shadowLines[0].entry, 'room.send');
     assert.ok(Array.isArray(out.shadowLines[0].actual) && out.shadowLines[0].actual.length >= 1);
     assert.equal(out.shadowLines[0].rule, 'R7');
     assert.deepEqual(out.shadowLines[0].suggested, ['agt_codex', 'agt_lead']);
+    assert.equal(typeof out.shadowLines[0].reason, 'string');
+    assert.ok(out.shadowLines[0].reason.length > 0);
+    assert.equal(out.shadowLines[0].needsClarify, false);
     // [1] 显式 agentIds 圆桌 → actual === 'manual'
     assert.equal(out.shadowLines[1].entry, 'room.send');
     assert.equal(out.shadowLines[1].actual, 'manual');
     assert.equal(out.shadowLines[1].rule, 'R6');
     assert.deepEqual(out.shadowLines[1].suggested, ['agt_antigravity', 'agt_codex']);
+    assert.equal(out.shadowLines[1].needsClarify, false);
     assert.ok(out.shadowLines[1].text.length <= 80);
     // [2] 默认单点（使用 task.agentId）
     assert.equal(out.shadowLines[2].entry, 'task.dispatch');
     assert.deepEqual(out.shadowLines[2].actual, ['agt_qwen']);
     assert.equal(out.shadowLines[2].rule, 'R6');
+    assert.equal(out.shadowLines[2].needsClarify, false);
     // [6] 显式 agentId 单点 → actual === 'manual'
     assert.equal(out.shadowLines[6].entry, 'task.dispatch');
     assert.equal(out.shadowLines[6].actual, 'manual');
     assert.equal(out.shadowLines[6].rule, 'R1');
+    assert.equal(out.shadowLines[6].needsClarify, false);
+    // [7] R0 模糊短句 → 落盘 reason 与 needsClarify=true 且 suggested 仅 agt_lead
+    assert.equal(out.shadowLines[7].entry, 'room.send');
+    assert.equal(out.shadowLines[7].rule, 'R0');
+    assert.deepEqual(out.shadowLines[7].suggested, ['agt_lead']);
+    assert.equal(out.shadowLines[7].needsClarify, true);
+    assert.ok(typeof out.shadowLines[7].reason === 'string' && out.shadowLines[7].reason.includes('R0'));
   } finally {
     await rmRetry(dir);
   }
