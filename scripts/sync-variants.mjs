@@ -419,7 +419,10 @@ export async function verifyRepo(repoDir, { isMain = false } = {}) {
   const cleanEnv = { ...process.env };
   delete cleanEnv.NODE_TEST_CONTEXT;
   try {
-    tapOut = execFileSync(process.execPath, ['--test', '--test-reporter=tap', testFile], {
+        // MARK:sync-test-log-isolation — 这里跑 node --test 时也必须带 test/_log-isolation.mjs 预加载。
+    // 否则 store.js 的 LOG_ROOT 会落到真实的 D:\work-0\工程日志\projects，
+    // 每跑一次 sync 就往生产目录写几十个测试工程日志（历史累积 4342 个垃圾文件就是这么来的）。
+    tapOut = execFileSync(process.execPath, ['--import', './test/_log-isolation.mjs', '--test', '--test-reporter=tap', testFile], {
       cwd: repoDir,
       env: cleanEnv,
       encoding: 'utf8',
