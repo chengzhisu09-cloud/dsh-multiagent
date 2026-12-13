@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -1266,7 +1266,31 @@ test('routeTask: pure, deterministic, explicit keywords, and full R1..R9 + R0 co
     assert.ok(r1.reason.length > 0);
     assert.equal(r1.needsClarify, c.rule === 'R0', c.name + ' needsClarify 标志不符');
     assert.ok(r1.dims && typeof r1.dims.redline === 'boolean');
+    assert.ok(['high', 'medium', 'low'].includes(r1.confidence), c.name + ' confidence 必须为封闭三档');
+    assert.equal(r1.calibrated, false, c.name + ' calibrated 必须锁定为 false');
+    assert.ok(r1.signals && typeof r1.signals.firstLineStrong === 'boolean');
   }
+
+  // JEV 分档检验：首行强命中->high / 仅正文命中->medium / 纯路径兜底、conflict、R0->low
+  const jevCtx = { autoMemberIds: ['agt_lead', 'agt_codex'] };
+  assert.equal(routeTask('【结构性代码审查 · 只读，不要改文件】', jevCtx).confidence, 'high');
+  const bodyOnlyRes = routeTask('【阶段一】\n请把 D:/work-0/dsh-multiagent/lib/store.js 修改并落地', jevCtx);
+  assert.equal(bodyOnlyRes.confidence, 'medium');
+  assert.equal(bodyOnlyRes.signals.bodyOnly, true);
+  assert.equal(bodyOnlyRes.calibrated, false);
+
+  const pathOnlyRes = routeTask('D:/work-0/dsh-multiagent/lib/store.js', jevCtx);
+  assert.equal(pathOnlyRes.rule, 'R7');
+  assert.equal(pathOnlyRes.confidence, 'low');
+  assert.equal(pathOnlyRes.signals.pathFallback, true);
+
+  const conflictRes = routeTask('只读分析，顺便修改 lib/store.js', jevCtx);
+  assert.equal(conflictRes.confidence, 'low');
+  assert.equal(conflictRes.signals.conflict, true);
+
+  const r0Res = routeTask('帮我看看', jevCtx);
+  assert.equal(r0Res.confidence, 'low');
+  assert.equal(r0Res.signals.r0, true);
 
   // 首选不可用时自动切备选；主备均不可用时回落 autoMemberIds
   const degraded = routeTask('【结构性代码审查 · 只读，不要改文件】', {
@@ -1417,19 +1441,26 @@ test('shadow logging: autoRouteEnabled defaults false, writes route-shadow.jsonl
     assert.equal(restored.autoRouteEnabled, false);
 
     const indexUrl = pathToFileURL(join(REPO_ROOT, 'lib', 'index.js')).href;
+    // 在临时目录注入最小 @deepseek-ai/dsh-tools mock，使 MCP 工具（含 multiagent_dispatch）也能在同一 probe 中实测。
+    const mockToolDir = join(dir, 'node_modules', '@deepseek-ai', 'dsh-tools');
+    await mkdir(mockToolDir, { recursive: true });
+    await writeFile(join(dir, 'package.json'), '{"name":"mock-dsh-home","type":"module"}\n', 'utf8');
+    await writeFile(join(mockToolDir, 'package.json'), '{"name":"@deepseek-ai/dsh-tools","type":"module","main":"./index.js"}\n', 'utf8');
+    await writeFile(join(mockToolDir, 'index.js'), 'export function defineTool(d) { return d; }\n', 'utf8');
     const probeScript = [
       "import { readFile } from 'node:fs/promises';",
       "import { join } from 'node:path';",
       "import { Readable } from 'node:stream';",
       'import { apply } from ' + JSON.stringify(indexUrl) + ';',
       "const routes = [];",
+      "const tools = new Map();",
       "const ctx = {",
       "  logger: { info() {}, warn() {}, error() {} },",
       "  on() {},",
       "  inject(_deps, fn) {",
       "    fn({ webServer: { register(r) { routes.push(r); return () => {}; } }, effect(fn2) { fn2(); } });",
       "  },",
-      "  tools: { register() {} },",
+      "  tools: { register(t) { if (t?.name) tools.set(t.name, t); } },",
       "};",
       "apply(ctx);",
       "const handler = routes[0].handler;",
@@ -1468,9 +1499,20 @@ test('shadow logging: autoRouteEnabled defaults false, writes route-shadow.jsonl
       "await wait(60);",
       "await post('/api/room/send', { text: '帮我看看', projectId, agentIds: ['agt_qwen'], serial: false });",
       "await wait(40);",
+      "// 补盲入口 3: /api/room/orchestrate",
+      "const orchRes = await post('/api/room/orchestrate', { text: '【结构性代码审查 · 只读，不要改文件】自动多轮盲测', projectId, agentIds: ['agt_qwen'], autoRounds: 1 });",
+      "await wait(80);",
+      "// 补盲入口 4: MCP multiagent_dispatch",
+      "const task4 = await post('/api/task', { projectId, title: '只读核查 lib/store.js 隔离逻辑', agentId: 'agt_qwen' });",
+      "const mcpTool = tools.get('multiagent_dispatch');",
+      "const mcpOut = mcpTool ? JSON.parse(await mcpTool.execute({ taskId: task4.json.task.id })) : null;",
+      "await wait(60);",
       "const shadowRaw = await readFile(join(process.env.DSH_MULTIAGENT_HOME, 'route-shadow.jsonl'), 'utf8');",
       "const eventsRaw = await readFile(join(process.env.DSH_MULTIAGENT_HOME, 'events.jsonl'), 'utf8');",
       "console.log(JSON.stringify({",
+      "  projectId,",
+      "  orchStatus: orchRes.status,",
+      "  mcpOk: Boolean(mcpOut?.run?.id),",
       "  roomDefaultOff: { status: roomDefaultOff.status, keys: Object.keys(roomDefaultOff.json).sort(), autoSummary: roomDefaultOff.json.autoSummary, replyAgents: roomDefaultOff.json.replies.map((r) => r.agentId) },",
       "  roomDefaultOn: { status: roomDefaultOn.status, keys: Object.keys(roomDefaultOn.json).sort(), autoSummary: roomDefaultOn.json.autoSummary, replyAgents: roomDefaultOn.json.replies.map((r) => r.agentId) },",
       "  roomOff: { status: roomOff.status, keys: Object.keys(roomOff.json).sort(), autoSummary: roomOff.json.autoSummary, replyAgents: roomOff.json.replies.map((r) => r.agentId) },",
@@ -1488,6 +1530,7 @@ test('shadow logging: autoRouteEnabled defaults false, writes route-shadow.jsonl
     const cleanEnv = {
       ...process.env,
       DSH_MULTIAGENT_HOME: dir,
+      DSH_HOME: dir,
       QWEN_API_KEY: '',
       GLM_API_KEY: '',
       KIMI_API_KEY: '',
@@ -1509,9 +1552,12 @@ test('shadow logging: autoRouteEnabled defaults false, writes route-shadow.jsonl
     assert.deepEqual(out.dispatchOffExec, out.dispatchOnExec);
     assert.equal(out.dispatchOffAgent, 'agt_qwen');
     assert.equal(out.dispatchOnAgent, 'agt_qwen');
+    assert.equal(out.orchStatus, 202);
+    assert.equal(out.mcpOk, true);
     assert.equal(out.eventsHasShadow, false, 'events.jsonl 不得混入 shadow 日志');
 
-    assert.equal(out.shadowLines.length, 8);
+    assert.equal(out.shadowLines.length, 10);
+    assert.ok(out.shadowLines.every((r) => r.projectId === out.projectId && ['high', 'medium', 'low'].includes(r.confidence) && r.calibrated === false && r.signals && typeof r.signals === 'object'), '全部 4 入口 Shadow 行必须 100% 含 projectId + confidence + signals + calibrated:false');
     // [0] 默认圆桌（不传 agentIds → actual 记录 autoMemberIds 数组）
     assert.equal(out.shadowLines[0].entry, 'room.send');
     assert.ok(Array.isArray(out.shadowLines[0].actual) && out.shadowLines[0].actual.length >= 1);
@@ -1542,7 +1588,18 @@ test('shadow logging: autoRouteEnabled defaults false, writes route-shadow.jsonl
     assert.equal(out.shadowLines[7].rule, 'R0');
     assert.deepEqual(out.shadowLines[7].suggested, ['agt_lead']);
     assert.equal(out.shadowLines[7].needsClarify, true);
+    assert.equal(out.shadowLines[7].confidence, 'low');
     assert.ok(typeof out.shadowLines[7].reason === 'string' && out.shadowLines[7].reason.includes('R0'));
+    // [8] /api/room/orchestrate 补盲入口
+    assert.equal(out.shadowLines[8].entry, 'room.orchestrate');
+    assert.equal(out.shadowLines[8].actual, 'manual');
+    assert.equal(out.shadowLines[8].rule, 'R6');
+    assert.equal(out.shadowLines[8].confidence, 'high');
+    // [9] MCP multiagent_dispatch 补盲入口
+    assert.equal(out.shadowLines[9].entry, 'multiagent_dispatch');
+    assert.deepEqual(out.shadowLines[9].actual, ['agt_qwen']);
+    assert.equal(out.shadowLines[9].rule, 'R7');
+    assert.equal(out.shadowLines[9].confidence, 'high');
   } finally {
     await rmRetry(dir);
   }
