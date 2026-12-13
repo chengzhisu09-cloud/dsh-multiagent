@@ -3,6 +3,7 @@
 // 归一化 LF 三方合并（git merge-file）+ 保留变体原 EOL（CRLF/LF）+ 保护变体差异字段 + 三仓 check/test 自动验收 + 失败全量回滚。
 import { readFile, writeFile, unlink, mkdtemp, rm, readdir, access, mkdir } from 'node:fs/promises';
 import { join, resolve, dirname, relative } from 'node:path';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -469,7 +470,12 @@ export async function verifyRepo(repoDir, { isMain = false } = {}) {
         // MARK:sync-test-log-isolation — 这里跑 node --test 时也必须带 test/_log-isolation.mjs 预加载。
     // 否则 store.js 的 LOG_ROOT 会落到真实的 D:\work-0\工程日志\projects，
     // 每跑一次 sync 就往生产目录写几十个测试工程日志（历史累积 4342 个垃圾文件就是这么来的）。
-    tapOut = execFileSync(process.execPath, ['--import', './test/_log-isolation.mjs', '--test', '--test-reporter=tap', testFile], {
+    // MARK:iso-import-guard — 只有 test/_log-isolation.mjs 真实存在时才加 --import。
+    // 原因：sync-variants.test.mjs 用的是临时 mini 仓 fixture，里面没有这个文件；
+    // 无条件加 --import 会让 fixture 的测试直接失败，连带把「原子回滚」那条 e2e 测试搞挂。
+    const isoFile = join(repoDir, 'test', '_log-isolation.mjs');
+    const isoArgs = existsSync(isoFile) ? ['--import', './test/_log-isolation.mjs'] : [];
+    tapOut = execFileSync(process.execPath, [...isoArgs, '--test', '--test-reporter=tap', testFile], {
       cwd: repoDir,
       env: cleanEnv,
       encoding: 'utf8',
