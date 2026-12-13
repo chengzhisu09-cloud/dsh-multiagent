@@ -301,6 +301,53 @@ export function checkVariantInvariants(relPath, beforeLf, afterLf) {
   return violations;
 }
 
+
+// MARK:strip-main-only-test — 主仓 test/store.test.mjs 里有一段专门测 dsh-lead 缺模块 fallback
+// （import askDshLead + 设 DSH_CLIENT_MODULE 到不存在的路径 + 断言 ok:false）。
+// lib/dsh-lead.js 是主仓专有（MAIN_ONLY_EXACT），变体没有这个文件，所以同步时必须剥掉这一段，
+// 否则变体加载测试时直接 ERR_MODULE_NOT_FOUND；靠 checkVariantInvariants 报错拦下来只是把问题推给人工。
+// 剥离是精确的三处：① import 行 ② prevMod 到 finally 那段 ③ 测试标题里的尾巴。
+export function stripMainOnlyTestParts(lfText) {
+  if (typeof lfText !== 'string' || !lfText.includes('dsh-lead.js')) return lfText;
+  let out = lfText;
+
+  // ① 删 import 行
+  out = out.replace(/^import\s*\{[^}]*askDshLead[^}]*\}\s*from\s*['"]\.\.\/lib\/dsh-lead\.js['"];\s*\n/gm, '');
+
+  // ② 删 dsh-lead fallback 断言块：从 `const prevMod = process.env.DSH_CLIENT_MODULE;` 到它对应的 finally 结束
+  out = out.replace(
+    /\n[ \t]*\/\/[^\n]*dsh-lead[^\n]*\n[ \t]*const prevMod = process\.env\.DSH_CLIENT_MODULE;[\s\S]*?\n[ \t]*\}[ \t]*(?=\n[ \t]*\} finally)/,
+    ''
+  );
+  // 兜底：没有前置注释的版本
+  out = out.replace(
+    /\n[ \t]*const prevMod = process\.env\.DSH_CLIENT_MODULE;[\s\S]*?\n[ \t]*\}[ \t]*(?=\n[ \t]*\} finally)/,
+    ''
+  );
+
+  // ③ 测试标题去掉尾巴
+  out = out.replace(/,?\s*and dsh-lead missing module fallback(?=['"])/g, '');
+
+  return out;
+}
+
+// MARK:strip-main-only-lib — 变体的 lib/index.js 也 import 了主仓专有的 './dsh-lead.js'。
+// 变体仓从来没有这个文件（git 历史为空），但变体的测试只 import store/providers/room-ops，
+// 所以一直没暴露。新的 phase2 测试用子进程 import index.js，一加载就 ERR_MODULE_NOT_FOUND。
+// 处理：把这个 import 换成三个 stub —— 变体本来就不接 DSH lead 通道，stub 成「不可用」是符合语义的。
+export function stripMainOnlyLibParts(lfText) {
+  if (typeof lfText !== 'string' || !lfText.includes('./dsh-lead.js')) return lfText;
+  const re = /^import\s*\{[^}]*\}\s*from\s*['"]\.\/dsh-lead\.js['"];\s*\n/gm;
+  if (!re.test(lfText)) return lfText;
+  const stub = [
+    "// [sync-variants] 变体没有 lib/dsh-lead.js（主仓专有）。这里用 stub 顶替，语义是「本变体不接 DSH lead 通道」。",
+    "const askDshLead = async () => ({ ok: false, error: 'dsh-lead not available in this variant' });",
+    "const setDshWebUrl = () => {};",
+    "const abortActiveDshLead = () => false;",
+    "",
+  ].join('\n');
+  return lfText.replace(re, stub);
+}
 export async function mergeThreeWay({ currentLf, baseLf, targetLf, labels = ['variant', 'base', 'main'] }) {
   if (baseLf === targetLf) {
     return { ok: true, action: 'noop', mergedLf: currentLf, conflicts: 0 };
@@ -541,6 +588,18 @@ export async function runSync(opts, { log = console.log, errorLog = console.erro
         continue;
       }
 
+      // MARK:strip-before-check — 主仓专有段落必须在违规检查之前剥掉，否则会被误判成「向变体引入不存在的导入」。
+      if (relPath === 'lib/index.js' && merged.mergedLf) {
+        const s2 = stripMainOnlyLibParts(merged.mergedLf);
+        if (s2 !== merged.mergedLf) { merged.mergedLf = s2; merged.strippedMainOnly = true; }
+      }
+      if (relPath === 'test/store.test.mjs' && merged.mergedLf) {
+        const stripped = stripMainOnlyTestParts(merged.mergedLf);
+        if (stripped !== merged.mergedLf) {
+          merged.mergedLf = stripped;
+          merged.strippedMainOnly = true;
+        }
+      }
       const violations = checkVariantInvariants(relPath, curLf, merged.mergedLf);
       if (violations.length > 0) {
         errors.push(`[${vName}] ${relPath} 触发变体保护红线:\n  - ${violations.join('\n  - ')}`);
