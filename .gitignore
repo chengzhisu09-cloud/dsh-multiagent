@@ -37,3 +37,4 @@ CODE-REVIEW-*.md
 .vscode-mcp-eng-log.done.jsonl
 .done
 .vscode-mcp-stats.jsonl
+_bak-archive-*/
